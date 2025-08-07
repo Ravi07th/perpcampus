@@ -1,0 +1,339 @@
+import express from 'express';
+import User from '../models/User.js';
+import { generateToken, generateEmailVerificationToken, generatePasswordResetToken } from '../utils/jwt.js';
+import { protect } from '../middleware/auth.js';
+import { 
+  validateSignup, 
+  validateSignin, 
+  validatePasswordReset, 
+  validateNewPassword 
+} from '../middleware/validation.js';
+
+const router = express.Router();
+
+// @desc    Register user
+// @route   POST /api/auth/signup
+// @access  Public
+router.post('/signup', validateSignup, async (req, res) => {
+  try {
+    const { firstName, lastName, email, password, phone, gender, dateOfBirth } = req.body;
+
+    // Check if user already exists
+    const existingUser = await User.findByEmail(email);
+    if (existingUser) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'User with this email already exists'
+      });
+    }
+
+    // Create user
+    const user = await User.create({
+      firstName,
+      lastName,
+      email,
+      password,
+      phone,
+      gender,
+      dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined
+    });
+
+    // Generate token
+    const token = generateToken(user._id);
+
+    // Remove password from output
+    const userResponse = user.getPublicProfile();
+
+    res.status(201).json({
+      status: 'success',
+      message: 'User registered successfully',
+      data: {
+        user: userResponse,
+        token
+      }
+    });
+  } catch (error) {
+    console.error('Signup error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error creating user',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// @desc    Login user
+// @route   POST /api/auth/signin
+// @access  Public
+router.post('/signin', validateSignin, async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    // Check if user exists and password is correct
+    const user = await User.findByEmail(email).select('+password');
+    
+    if (!user || !(await user.correctPassword(password, user.password))) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Incorrect email or password'
+      });
+    }
+
+    // Check if account is locked
+    if (user.isLocked()) {
+      return res.status(423).json({
+        status: 'error',
+        message: 'Account is temporarily locked due to multiple failed login attempts. Please try again later.'
+      });
+    }
+
+    // Check if user is active
+    if (!user.isActive) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Your account has been deactivated. Please contact support.'
+      });
+    }
+
+    // Reset login attempts on successful login
+    await user.resetLoginAttempts();
+
+    // Update last login
+    user.lastLogin = new Date();
+    await user.save();
+
+    // Generate token
+    const token = generateToken(user._id);
+
+    // Remove password from output
+    const userResponse = user.getPublicProfile();
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Login successful',
+      data: {
+        user: userResponse,
+        token
+      }
+    });
+  } catch (error) {
+    console.error('Signin error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error during login',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
+    });
+  }
+});
+
+// @desc    Logout user
+// @route   POST /api/auth/logout
+// @access  Private
+router.post('/logout', protect, async (req, res) => {
+  try {
+    // In a more complex implementation, you might want to blacklist the token
+    // For now, we'll just return a success response
+    res.status(200).json({
+      status: 'success',
+      message: 'Logged out successfully'
+    });
+  } catch (error) {
+    console.error('Logout error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error during logout'
+    });
+  }
+});
+
+// @desc    Get current user
+// @route   GET /api/auth/me
+// @access  Private
+router.get('/me', protect, async (req, res) => {
+  try {
+    const user = req.user.getPublicProfile();
+    
+    res.status(200).json({
+      status: 'success',
+      data: {
+        user
+      }
+    });
+  } catch (error) {
+    console.error('Get current user error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error fetching user data'
+    });
+  }
+});
+
+// @desc    Forgot password
+// @route   POST /api/auth/forgot-password
+// @access  Public
+router.post('/forgot-password', validatePasswordReset, async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    const user = await User.findByEmail(email);
+    if (!user) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'No user found with this email address'
+      });
+    }
+
+    // Generate reset token
+    const resetToken = generatePasswordResetToken();
+    const resetTokenExpiry = Date.now() + 60 * 60 * 1000; // 1 hour
+
+    // Save reset token to user
+    user.resetPasswordToken = resetToken;
+    user.resetPasswordExpire = new Date(resetTokenExpiry);
+    await user.save();
+
+    // In a real application, you would send an email here
+    // For now, we'll just return the token (in production, this should be sent via email)
+    res.status(200).json({
+      status: 'success',
+      message: 'Password reset email sent',
+      data: {
+        resetToken: process.env.NODE_ENV === 'development' ? resetToken : undefined
+      }
+    });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error sending password reset email'
+    });
+  }
+});
+
+// @desc    Reset password
+// @route   POST /api/auth/reset-password/:token
+// @access  Public
+router.post('/reset-password/:token', validateNewPassword, async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { password } = req.body;
+
+    // Find user by reset token
+    const user = await User.findOne({
+      resetPasswordToken: token,
+      resetPasswordExpire: { $gt: Date.now() }
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Password reset token is invalid or has expired'
+      });
+    }
+
+    // Set new password
+    user.password = password;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpire = undefined;
+    await user.save();
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Password has been reset successfully'
+    });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error resetting password'
+    });
+  }
+});
+
+// @desc    Change password
+// @route   PUT /api/auth/change-password
+// @access  Private
+router.put('/change-password', protect, validateNewPassword, async (req, res) => {
+  try {
+    const { currentPassword, password } = req.body;
+
+    // Get user with password
+    const user = await User.findById(req.user._id).select('+password');
+
+    // Check current password
+    if (!(await user.correctPassword(currentPassword, user.password))) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Current password is incorrect'
+      });
+    }
+
+    // Update password
+    user.password = password;
+    await user.save();
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Password changed successfully'
+    });
+  } catch (error) {
+    console.error('Change password error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error changing password'
+    });
+  }
+});
+
+// @desc    Refresh token
+// @route   POST /api/auth/refresh
+// @access  Public
+router.post('/refresh', async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Refresh token is required'
+      });
+    }
+
+    // Verify refresh token
+    const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+    
+    if (decoded.type !== 'refresh') {
+      return res.status(401).json({
+        status: 'error',
+        message: 'Invalid refresh token'
+      });
+    }
+
+    // Check if user exists
+    const user = await User.findById(decoded.id);
+    if (!user || !user.isActive) {
+      return res.status(401).json({
+        status: 'error',
+        message: 'User not found or inactive'
+      });
+    }
+
+    // Generate new access token
+    const newToken = generateToken(user._id);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        token: newToken
+      }
+    });
+  } catch (error) {
+    console.error('Refresh token error:', error);
+    res.status(401).json({
+      status: 'error',
+      message: 'Invalid refresh token'
+    });
+  }
+});
+
+export default router;
