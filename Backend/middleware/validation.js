@@ -122,7 +122,6 @@ export const validateNewPassword = [
 // Profile update validation
 export const validateProfileUpdate = [
   body('firstName')
-    .optional()
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('First name must be between 2 and 50 characters')
@@ -130,7 +129,6 @@ export const validateProfileUpdate = [
     .withMessage('First name can only contain letters and spaces'),
   
   body('lastName')
-    .optional()
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('Last name must be between 2 and 50 characters')
@@ -158,6 +156,19 @@ export const validateProfileUpdate = [
       }
       return true;
     }),
+  
+  // New academic fields
+  body('college')
+    .optional()
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage('College name cannot exceed 120 characters'),
+  
+  body('degree')
+    .optional()
+    .trim()
+    .isLength({ max: 80 })
+    .withMessage('Degree cannot exceed 80 characters'),
   
   handleValidationErrors
 ];

@@ -7,6 +7,10 @@ import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/user.js';
+import contactRoutes from './routes/contact.js';
+import explanationRoutes from './routes/explanations.js';
+import commentRoutes from './routes/comments.js';
+import explanationCommentRoutes from './routes/explanationComments.js';
 
 // Load environment variables
 dotenv.config({ path: './config.env' });
@@ -21,7 +25,7 @@ app.use(helmet());
 app.use(cors({
   origin: process.env.NODE_ENV === 'production' 
     ? ['https://your-frontend-domain.com'] 
-    : ['http://localhost:5173', 'http://localhost:3000'],
+    : ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:8080'],
   credentials: true
 }));
 
@@ -43,6 +47,10 @@ app.use(morgan('combined'));
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
+app.use('/api/contact', contactRoutes);
+app.use('/api/explanations', explanationRoutes);
+app.use('/api/comments', commentRoutes);
+app.use('/api/explanation-comments', explanationCommentRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -74,7 +82,7 @@ app.use('*', (req, res) => {
 mongoose.connect(process.env.MONGODB_URI)
   .then(() => {
     console.log('Connected to MongoDB');
-    app.listen(PORT, () => {
+    app.listen(PORT, '0.0.0.0', () => {
       console.log(`Server is running on port ${PORT}`);
     });
   })

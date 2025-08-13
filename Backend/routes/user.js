@@ -32,7 +32,19 @@ router.get('/profile', protect, async (req, res) => {
 // @access  Private
 router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
   try {
-    const { firstName, lastName, phone, gender, dateOfBirth } = req.body;
+    console.log('=== BACKEND PROFILE UPDATE DEBUG ===');
+    console.log('Request body:', req.body);
+    console.log('User ID:', req.user._id);
+    
+    const { firstName, lastName, phone, gender, dateOfBirth, college, degree } = req.body;
+
+    // Validate required fields
+    if (!firstName || !lastName) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'First name and last name are required'
+      });
+    }
 
     // Update user
     const updatedUser = await User.findByIdAndUpdate(
@@ -42,7 +54,9 @@ router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
         lastName,
         phone,
         gender,
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined
+        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined,
+        college,
+        degree
       },
       {
         new: true,
@@ -50,7 +64,16 @@ router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
       }
     );
 
+    if (!updatedUser) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'User not found'
+      });
+    }
+
     const userResponse = updatedUser.getPublicProfile();
+    
+    console.log('Updated user:', userResponse);
 
     res.status(200).json({
       status: 'success',
@@ -64,6 +87,54 @@ router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Error updating profile'
+    });
+  }
+});
+
+// @desc    Test profile update endpoint
+// @route   POST /api/user/test-update
+// @access  Private
+router.post('/test-update', protect, async (req, res) => {
+  try {
+    console.log('=== TEST UPDATE DEBUG ===');
+    console.log('Request body:', req.body);
+    console.log('User ID:', req.user._id);
+    
+    const testData = {
+      firstName: 'Test',
+      lastName: 'User',
+      phone: '1234567890'
+    };
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.user._id,
+      testData,
+      { new: true }
+    );
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'User not found'
+      });
+    }
+
+    const userResponse = updatedUser.getPublicProfile();
+    
+    console.log('Test updated user:', userResponse);
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Test update successful',
+      data: {
+        user: userResponse
+      }
+    });
+  } catch (error) {
+    console.error('Test update error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error in test update'
     });
   }
 });
@@ -145,6 +216,44 @@ router.delete('/account', protect, async (req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Error deleting account'
+    });
+  }
+});
+
+// @desc    Check current user data in database
+// @route   GET /api/user/check-data
+// @access  Private
+router.get('/check-data', protect, async (req, res) => {
+  try {
+    console.log('=== CHECK USER DATA DEBUG ===');
+    console.log('User ID:', req.user._id);
+    
+    // Get fresh data from database
+    const freshUser = await User.findById(req.user._id);
+    
+    if (!freshUser) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'User not found'
+      });
+    }
+
+    const userResponse = freshUser.getPublicProfile();
+    
+    console.log('Fresh user data from DB:', userResponse);
+
+    res.status(200).json({
+      status: 'success',
+      message: 'User data retrieved',
+      data: {
+        user: userResponse
+      }
+    });
+  } catch (error) {
+    console.error('Check data error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error checking user data'
     });
   }
 });

@@ -75,7 +75,19 @@ const userSchema = new mongoose.Schema({
   resetPasswordToken: String,
   resetPasswordExpire: Date,
   emailVerificationToken: String,
-  emailVerificationExpire: Date
+  emailVerificationExpire: Date,
+  googleId: String
+  ,
+  college: {
+    type: String,
+    trim: true,
+    maxlength: [120, 'College name cannot exceed 120 characters']
+  },
+  degree: {
+    type: String,
+    trim: true,
+    maxlength: [80, 'Degree cannot exceed 80 characters']
+  }
 }, {
   timestamps: true
 });

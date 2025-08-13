@@ -8,6 +8,7 @@ import {
   validatePasswordReset, 
   validateNewPassword 
 } from '../middleware/validation.js';
+import { sendEmail } from '../utils/email.js';
 
 const router = express.Router();
 
@@ -192,13 +193,28 @@ router.post('/forgot-password', validatePasswordReset, async (req, res) => {
     user.resetPasswordExpire = new Date(resetTokenExpiry);
     await user.save();
 
-    // In a real application, you would send an email here
-    // For now, we'll just return the token (in production, this should be sent via email)
+    // Build reset link (frontend route or backend route)
+    const baseUrl = process.env.FRONTEND_URL || 'http://localhost:8080';
+    const resetLink = `${baseUrl}/reset-password/${resetToken}`;
+
+    // Send email
+    const subject = 'Reset your password';
+    const html = `
+      <p>Hello ${user.firstName},</p>
+      <p>You requested to reset your password. Click the link below to set a new password (valid for 1 hour):</p>
+      <p><a href="${resetLink}">Reset Password</a></p>
+      <p>If you did not request this, you can safely ignore this email.</p>
+    `;
+    const text = `Hello ${user.firstName},\n\nVisit this link to reset your password (valid for 1 hour): ${resetLink}\n\nIf you did not request this, ignore this email.`;
+
+    const { previewUrl } = await sendEmail({ to: user.email, subject, html, text });
+
     res.status(200).json({
       status: 'success',
-      message: 'Password reset email sent',
+      message: 'Password reset email sent successfully',
       data: {
-        resetToken: process.env.NODE_ENV === 'development' ? resetToken : undefined
+        resetToken: process.env.NODE_ENV === 'development' ? resetToken : undefined,
+        previewUrl: process.env.NODE_ENV === 'development' ? previewUrl : undefined
       }
     });
   } catch (error) {
@@ -206,6 +222,39 @@ router.post('/forgot-password', validatePasswordReset, async (req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Error sending password reset email'
+    });
+  }
+});
+
+// @desc    Validate reset token
+// @route   GET /api/auth/validate-reset-token/:token
+// @access  Public
+router.get('/validate-reset-token/:token', async (req, res) => {
+  try {
+    const { token } = req.params;
+
+    // Find user by reset token
+    const user = await User.findOne({
+      resetPasswordToken: token,
+      resetPasswordExpire: { $gt: Date.now() }
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Password reset token is invalid or has expired'
+      });
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Token is valid'
+    });
+  } catch (error) {
+    console.error('Validate reset token error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error validating reset token'
     });
   }
 });
@@ -281,6 +330,76 @@ router.put('/change-password', protect, validateNewPassword, async (req, res) =>
     res.status(500).json({
       status: 'error',
       message: 'Error changing password'
+    });
+  }
+});
+
+// @desc    Google OAuth login/register
+// @route   POST /api/auth/google
+// @access  Public
+router.post('/google', async (req, res) => {
+  try {
+    const { email, firstName, lastName, googleId, profilePicture } = req.body;
+
+    if (!email || !firstName || !lastName || !googleId) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Missing required Google OAuth data'
+      });
+    }
+
+    // Check if user already exists
+    let user = await User.findOne({ 
+      $or: [
+        { email: email.toLowerCase() },
+        { googleId: googleId }
+      ]
+    });
+
+    if (user) {
+      // Update user with latest Google data
+      user.firstName = firstName;
+      user.lastName = lastName;
+      user.profilePicture = profilePicture || user.profilePicture;
+      user.googleId = googleId;
+      user.isEmailVerified = true;
+      user.lastLogin = new Date();
+      
+      await user.save();
+    } else {
+      // Create new user
+      user = await User.create({
+        firstName,
+        lastName,
+        email: email.toLowerCase(),
+        googleId,
+        profilePicture,
+        isEmailVerified: true,
+        password: Math.random().toString(36).slice(-8) + Math.random().toString(36).slice(-8), // Random password for Google users
+        lastLogin: new Date()
+      });
+    }
+
+    // Generate token
+    const token = generateToken(user._id);
+
+    // Remove password from output
+    const userResponse = user.getPublicProfile();
+
+    res.status(200).json({
+      status: 'success',
+      message: user.googleId ? 'Login successful' : 'Registration successful',
+      data: {
+        user: userResponse,
+        token
+      }
+    });
+  } catch (error) {
+    console.error('Google OAuth error:', error);
+    res.status(500).json({
+      status: 'error',
+      message: 'Error processing Google OAuth',
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }
 });
