@@ -2,8 +2,13 @@ import { body, validationResult } from 'express-validator';
 
 // Handle validation errors
 export const handleValidationErrors = (req, res, next) => {
+  console.log('=== VALIDATION DEBUG ===');
+  console.log('Request body:', req.body);
+  console.log('Validation errors:', validationResult(req).array());
+  
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    console.log('Validation failed with errors:', errors.array());
     return res.status(400).json({
       status: 'error',
       message: 'Validation failed',
@@ -13,6 +18,7 @@ export const handleValidationErrors = (req, res, next) => {
       }))
     });
   }
+  console.log('Validation passed successfully');
   next();
 };
 
@@ -121,7 +127,9 @@ export const validateNewPassword = [
 
 // Profile update validation
 export const validateProfileUpdate = [
+  // Names are optional on profile update; validate only when provided
   body('firstName')
+    .optional({ checkFalsy: true, nullable: true })
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('First name must be between 2 and 50 characters')
@@ -129,6 +137,7 @@ export const validateProfileUpdate = [
     .withMessage('First name can only contain letters and spaces'),
   
   body('lastName')
+    .optional({ checkFalsy: true, nullable: true })
     .trim()
     .isLength({ min: 2, max: 50 })
     .withMessage('Last name must be between 2 and 50 characters')
@@ -137,8 +146,14 @@ export const validateProfileUpdate = [
   
   body('phone')
     .optional()
-    .matches(/^[0-9]{10}$/)
-    .withMessage('Phone number must be exactly 10 digits'),
+    .custom((value) => {
+      if (value && value !== '') {
+        if (!/^[0-9]{10}$/.test(value)) {
+          throw new Error('Phone number must be exactly 10 digits');
+        }
+      }
+      return true;
+    }),
   
   body('gender')
     .optional()
@@ -147,12 +162,15 @@ export const validateProfileUpdate = [
   
   body('dateOfBirth')
     .optional()
-    .isISO8601()
-    .withMessage('Invalid date format')
     .custom((value) => {
-      const age = new Date().getFullYear() - new Date(value).getFullYear();
-      if (age < 13 || age > 100) {
-        throw new Error('Age must be between 13 and 100 years');
+      if (value && value !== '') {
+        if (!Date.parse(value)) {
+          throw new Error('Invalid date format');
+        }
+        const age = new Date().getFullYear() - new Date(value).getFullYear();
+        if (age < 13 || age > 100) {
+          throw new Error('Age must be between 13 and 100 years');
+        }
       }
       return true;
     }),

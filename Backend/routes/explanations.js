@@ -4,7 +4,7 @@ import { protect as auth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// Get all explanations for a question
+// Get all explanations for a question (public - no auth required)
 router.get('/question/:questionId', async (req, res) => {
   try {
     const { questionId } = req.params;
@@ -25,7 +25,7 @@ router.get('/question/:questionId', async (req, res) => {
   }
 });
 
-// Post a new explanation
+// Post a new explanation (requires auth)
 router.post('/', auth, async (req, res) => {
   try {
     const { questionId, explanation, topicName } = req.body;
@@ -63,10 +63,11 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// Like an explanation
+// Like an explanation (requires auth)
 router.post('/:id/like', auth, async (req, res) => {
   try {
     const explanation = await Explanation.findById(req.params.id);
+    const userId = req.user._id;
     
     if (!explanation) {
       return res.status(404).json({
@@ -75,7 +76,24 @@ router.post('/:id/like', auth, async (req, res) => {
       });
     }
 
+    // Check if user already liked this explanation
+    if (explanation.likedBy.includes(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You have already liked this explanation'
+      });
+    }
+
+    // Remove from dislikedBy if user previously disliked
+    if (explanation.dislikedBy.includes(userId)) {
+      explanation.dislikedBy = explanation.dislikedBy.filter(id => id.toString() !== userId.toString());
+      explanation.dislikes = Math.max(0, explanation.dislikes - 1);
+    }
+
+    // Add to likedBy
+    explanation.likedBy.push(userId);
     explanation.likes += 1;
+    
     await explanation.save();
 
     res.json({
@@ -92,10 +110,11 @@ router.post('/:id/like', auth, async (req, res) => {
   }
 });
 
-// Dislike an explanation
+// Dislike an explanation (requires auth)
 router.post('/:id/dislike', auth, async (req, res) => {
   try {
     const explanation = await Explanation.findById(req.params.id);
+    const userId = req.user._id;
     
     if (!explanation) {
       return res.status(404).json({
@@ -104,7 +123,24 @@ router.post('/:id/dislike', auth, async (req, res) => {
       });
     }
 
+    // Check if user already disliked this explanation
+    if (explanation.dislikedBy.includes(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You have already disliked this explanation'
+      });
+    }
+
+    // Remove from likedBy if user previously liked
+    if (explanation.likedBy.includes(userId)) {
+      explanation.likedBy = explanation.likedBy.filter(id => id.toString() !== userId.toString());
+      explanation.likes = Math.max(0, explanation.likes - 1);
+    }
+
+    // Add to dislikedBy
+    explanation.dislikedBy.push(userId);
     explanation.dislikes += 1;
+    
     await explanation.save();
 
     res.json({
@@ -117,6 +153,121 @@ router.post('/:id/dislike', auth, async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to dislike explanation'
+    });
+  }
+});
+
+// Unlike an explanation (requires auth)
+router.post('/:id/unlike', auth, async (req, res) => {
+  try {
+    const explanation = await Explanation.findById(req.params.id);
+    const userId = req.user._id;
+    
+    if (!explanation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Explanation not found'
+      });
+    }
+
+    // Check if user has liked this explanation
+    if (!explanation.likedBy.includes(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You have not liked this explanation'
+      });
+    }
+
+    // Remove from likedBy
+    explanation.likedBy = explanation.likedBy.filter(id => id.toString() !== userId.toString());
+    explanation.likes = Math.max(0, explanation.likes - 1);
+    
+    await explanation.save();
+
+    res.json({
+      success: true,
+      data: explanation,
+      message: 'Like removed successfully'
+    });
+  } catch (error) {
+    console.error('Error removing like:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to remove like'
+    });
+  }
+});
+
+// Undislike an explanation (requires auth)
+router.post('/:id/undislike', auth, async (req, res) => {
+  try {
+    const explanation = await Explanation.findById(req.params.id);
+    const userId = req.user._id;
+    
+    if (!explanation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Explanation not found'
+      });
+    }
+
+    // Check if user has disliked this explanation
+    if (!explanation.dislikedBy.includes(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You have not disliked this explanation'
+      });
+    }
+
+    // Remove from dislikedBy
+    explanation.dislikedBy = explanation.dislikedBy.filter(id => id.toString() !== userId.toString());
+    explanation.dislikes = Math.max(0, explanation.dislikes - 1);
+    
+    await explanation.save();
+
+    res.json({
+      success: true,
+      data: explanation,
+      message: 'Dislike removed successfully'
+    });
+  } catch (error) {
+    console.error('Error removing dislike:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to remove dislike'
+    });
+  }
+});
+
+// Get explanation with user interaction status (requires auth)
+router.get('/:id/status', auth, async (req, res) => {
+  try {
+    const explanation = await Explanation.findById(req.params.id);
+    const userId = req.user._id;
+    
+    if (!explanation) {
+      return res.status(404).json({
+        success: false,
+        message: 'Explanation not found'
+      });
+    }
+
+    const userLiked = explanation.likedBy.includes(userId);
+    const userDisliked = explanation.dislikedBy.includes(userId);
+
+    res.json({
+      success: true,
+      data: {
+        explanation,
+        userLiked,
+        userDisliked
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching explanation status:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch explanation status'
     });
   }
 });

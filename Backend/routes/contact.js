@@ -35,9 +35,9 @@ router.get('/test', async (req, res) => {
 router.post('/', [
   body('name').trim().isLength({ min: 2 }).withMessage('Name must be at least 2 characters long'),
   body('email').isEmail().withMessage('Please provide a valid email address'),
-  body('subject').trim().isLength({ min: 5 }).withMessage('Subject must be at least 5 characters long'),
+  body('subject').trim().isLength({ min: 3 }).withMessage('Subject must be at least 3 characters long'),
   body('category').notEmpty().withMessage('Please select a category'),
-  body('message').trim().isLength({ min: 10 }).withMessage('Message must be at least 10 characters long'),
+  body('message').trim().isLength({ min: 5 }).withMessage('Message must be at least 5 characters long'),
 ], async (req, res) => {
   try {
     // Check for validation errors

@@ -36,33 +36,50 @@ router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
     console.log('Request body:', req.body);
     console.log('User ID:', req.user._id);
     
-    const { firstName, lastName, phone, gender, dateOfBirth, college, degree } = req.body;
+    // Sanitize and selectively build update fields
+    const {
+      firstName,
+      lastName,
+      phone,
+      gender,
+      dateOfBirth,
+      college,
+      degree
+    } = req.body;
 
-    // Validate required fields
-    if (!firstName || !lastName) {
-      return res.status(400).json({
-        status: 'error',
-        message: 'First name and last name are required'
-      });
+    const updateFields = {};
+    const addIfPresent = (key, value) => {
+      if (value !== undefined && value !== '') {
+        updateFields[key] = value;
+      }
+    };
+
+    addIfPresent('firstName', firstName && String(firstName).trim());
+    addIfPresent('lastName', lastName && String(lastName).trim());
+    addIfPresent('phone', phone && String(phone).trim());
+    addIfPresent('gender', gender && String(gender).trim());
+    if (dateOfBirth && dateOfBirth !== '') {
+      updateFields.dateOfBirth = new Date(dateOfBirth);
     }
-
-    // Update user
+    addIfPresent('college', college && String(college).trim());
+    addIfPresent('degree', degree && String(degree).trim());
+    
+    console.log('=== DATABASE UPDATE DEBUG ===');
+    console.log('Fields being updated:', updateFields);
+    console.log('User ID:', req.user._id);
+    
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
-      {
-        firstName,
-        lastName,
-        phone,
-        gender,
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined,
-        college,
-        degree
-      },
+      updateFields,
       {
         new: true,
         runValidators: true
       }
     );
+
+    console.log('=== DATABASE UPDATE DEBUG ===');
+    console.log('Fields being updated:', { firstName, lastName, phone, gender, dateOfBirth, college, degree });
+    console.log('Updated user from database:', updatedUser);
 
     if (!updatedUser) {
       return res.status(404).json({
@@ -73,7 +90,11 @@ router.put('/profile', protect, validateProfileUpdate, async (req, res) => {
 
     const userResponse = updatedUser.getPublicProfile();
     
-    console.log('Updated user:', userResponse);
+    console.log('=== RESPONSE DEBUG ===');
+    console.log('Raw updated user:', updatedUser);
+    console.log('Public profile response:', userResponse);
+    console.log('firstName in response:', userResponse.firstName);
+    console.log('lastName in response:', userResponse.lastName);
 
     res.status(200).json({
       status: 'success',
@@ -241,6 +262,10 @@ router.get('/check-data', protect, async (req, res) => {
     const userResponse = freshUser.getPublicProfile();
     
     console.log('Fresh user data from DB:', userResponse);
+    console.log('firstName in DB:', freshUser.firstName);
+    console.log('lastName in DB:', freshUser.lastName);
+    console.log('college in DB:', freshUser.college);
+    console.log('degree in DB:', freshUser.degree);
 
     res.status(200).json({
       status: 'success',

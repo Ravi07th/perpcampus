@@ -54,7 +54,21 @@ router.post('/signup', validateSignup, async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Signup error:', error);
+    console.error('=== SIGNUP ERROR DEBUG ===');
+    console.error('Error type:', error.constructor.name);
+    console.error('Error message:', error.message);
+    console.error('Error stack:', error.stack);
+    console.error('Request body:', req.body);
+    
+    // Check if it's a MongoDB duplicate key error
+    if (error.code === 11000) {
+      const field = Object.keys(error.keyPattern)[0];
+      return res.status(400).json({
+        status: 'error',
+        message: `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`
+      });
+    }
+    
     res.status(500).json({
       status: 'error',
       message: 'Error creating user',
@@ -103,11 +117,17 @@ router.post('/signin', validateSignin, async (req, res) => {
     user.lastLogin = new Date();
     await user.save();
 
+    // Fetch fresh user data to ensure we have the latest profile updates
+    const freshUser = await User.findById(user._id);
+    if (!freshUser) {
+      throw new Error('User not found after update');
+    }
+
     // Generate token
     const token = generateToken(user._id);
 
-    // Remove password from output
-    const userResponse = user.getPublicProfile();
+    // Remove password from output using fresh data
+    const userResponse = freshUser.getPublicProfile();
 
     res.status(200).json({
       status: 'success',
@@ -152,7 +172,16 @@ router.post('/logout', protect, async (req, res) => {
 // @access  Private
 router.get('/me', protect, async (req, res) => {
   try {
-    const user = req.user.getPublicProfile();
+    // Fetch fresh user data from database to ensure we have latest updates
+    const freshUser = await User.findById(req.user._id);
+    if (!freshUser) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'User not found'
+      });
+    }
+    
+    const user = freshUser.getPublicProfile();
     
     res.status(200).json({
       status: 'success',
